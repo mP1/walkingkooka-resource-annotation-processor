@@ -14,11 +14,21 @@ An annotation processor that generates a provider for any class marked with `wal
 This is particularly useful for any runtime environment such as J2CL where `java.lang.Class#getResourceAsStream` is not 
 supported but using files as text is still required.
 
-Note it is not currently possible to specify the charset encoding for any text file. Theres is a 
-[ticket](https://github.com/mP1/walkingkooka-resource-annotation-processor/issues/21) to add support to specify a Charset
-and this will require changing using `FileObject#openInputStream` rather than `FileObject#getCharContent`.
+## Resource encoding
 
+By default, the processor reads the text embedded in the J2CL provider with
+[`FileObject.getCharContent(false)`](https://docs.oracle.com/en/java/javase/11/docs/api/java.compiler/javax/tools/FileObject.html#getCharContent(boolean)).
+The compiler's file manager chooses the encoding. With the standard `javac` file manager this follows
+[`-encoding`](https://docs.oracle.com/en/java/javase/11/tools/javac.html), which defaults to the platform encoding on JDK 11.
 
+If the resources use a different encoding from the Java sources, pass the charset as a processor option.
+For example, use `-encoding UTF-8 -Awalkingkooka.resource.j2cl.charset=UTF-16LE` for UTF-8 sources and
+UTF-16LE resources. The option applies to all text embedded during that compilation. Invalid charset names
+and malformed input cause a compilation error.
+
+The JRE provider still calls `TextResources.classPath` at runtime, using the JVM's default charset.
+
+## Example
 
 ```java
 package sample;

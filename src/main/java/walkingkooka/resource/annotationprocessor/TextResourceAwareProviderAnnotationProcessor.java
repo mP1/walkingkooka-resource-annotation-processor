@@ -41,7 +41,12 @@ import javax.tools.FileObject;
 import javax.tools.StandardLocation;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -50,6 +55,7 @@ import java.util.Set;
  */
 public final class TextResourceAwareProviderAnnotationProcessor extends AbstractProcessor {
 
+    private final static String CHARSET_OPTION = "walkingkooka.resource.j2cl.charset";
     private final static String FILE_EXTENSION = ".txt";
 
     public TextResourceAwareProviderAnnotationProcessor() {
@@ -193,12 +199,10 @@ public final class TextResourceAwareProviderAnnotationProcessor extends Abstract
                         .value();
 
                 String text = this.readResource(
-                                packageName,
-                                enclosingSimpleName,
-                                '.' +
-                                        fileExtension(textResourceAware)
-                        ).getCharContent(false)
-                        .toString();
+                        packageName,
+                        enclosingSimpleName,
+                        '.' + fileExtension(textResourceAware)
+                );
 
                 if (textResourceAware.normalizeSpace()) {
                     text = text.replaceAll("\\s+", " ");
@@ -243,16 +247,32 @@ public final class TextResourceAwareProviderAnnotationProcessor extends Abstract
     /**
      * Try twice so the resource can be found, mostly a hack to enable j2cl-maven-plugin to work as intended.
      */
-    private FileObject readResource(final String packageName,
-                                    final String typeName,
-                                    final String fileExtension) throws IOException {
+    private String readResource(final String packageName,
+                                final String typeName,
+                                final String fileExtension) throws IOException {
         FileObject resource;
         try {
             resource = filer.getResource(StandardLocation.SOURCE_PATH, packageName, typeName + fileExtension);
         } catch (final FileNotFoundException retry) {
             resource = filer.getResource(StandardLocation.CLASS_PATH, packageName, typeName + fileExtension);
         }
-        return resource;
+        final Map<String, String> options = this.processingEnv.getOptions();
+        if (!options.containsKey(CHARSET_OPTION)) {
+            return resource.getCharContent(false).toString();
+        }
+
+        final String name = options.get(CHARSET_OPTION);
+        if (CharSequences.isNullOrEmpty(name)) {
+            throw new IllegalArgumentException("Missing charset for -A" + CHARSET_OPTION);
+        }
+        try (final InputStream input = resource.openInputStream()) {
+            return Charset.forName(name)
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(input.readAllBytes()))
+                    .toString();
+        } catch (final IllegalArgumentException | CharacterCodingException cause) {
+            throw new IOException("Cannot decode " + resource.getName() + " using charset " + name, cause);
+        }
     }
 
     private Elements elements;
@@ -260,7 +280,7 @@ public final class TextResourceAwareProviderAnnotationProcessor extends Abstract
 
     @Override
     public Set<String> getSupportedOptions() {
-        return Sets.empty();
+        return Sets.of(CHARSET_OPTION);
     }
 
     // reporting........................................................................................................
